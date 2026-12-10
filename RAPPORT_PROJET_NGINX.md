@@ -758,6 +758,8 @@ Cet endpoint ne dépend d'aucun backend. Il permet de distinguer « Nginx est
 mort » de « Nginx va bien mais les applications sont en panne » — distinction
 essentielle en supervision.
 
+> **Capture :** `captures/05_nginx_health.png`
+
 ### Récapitulatif des tests
 
 | # | Test | Résultat attendu | Résultat obtenu | Statut |
