@@ -1,0 +1,58 @@
+name: projet-nginx
+
+services:
+  # ------------------------------------------------------------
+  # Replica 1 de l'application FastAPI
+  # ------------------------------------------------------------
+  api1:
+    build: .
+    container_name: projet-api1
+    environment:
+      - INSTANCE_ID=api1
+    expose:
+      - "80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:80/')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  # ------------------------------------------------------------
+  # Replica 2 de l'application FastAPI (meme image)
+  # ------------------------------------------------------------
+  api2:
+    build: .
+    container_name: projet-api2
+    environment:
+      - INSTANCE_ID=api2
+    expose:
+      - "80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:80/')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  # ------------------------------------------------------------
+  # Reverse proxy + repartiteur de charge
+  # ------------------------------------------------------------
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: projet-nginx
+    ports:
+      - "8089:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/html:/usr/share/nginx/html:ro
+      - ./logs:/var/log/nginx
+    depends_on:
+      api1:
+        condition: service_healthy
+      api2:
+        condition: service_healthy
+    restart: unless-stopped

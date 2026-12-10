@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Projet DevOps - Nginx reverse proxy</title>
+<style>
+  html { background: #ffffff; }
+  body { font-family: system-ui, sans-serif; max-width: 780px; margin: 0 auto; padding: 40px 20px; color: #1a1a1a; background: #ffffff; }
+  h1 { font-size: 1.5rem; border-bottom: 2px solid #c33; padding-bottom: 8px; }
+  code { background: #f2f2f2; padding: 2px 6px; border-radius: 3px; }
+  .box { background: #fafafa; border-left: 4px solid #c33; padding: 12px 16px; margin: 16px 0; }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; }
+  th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: left; font-size: .9rem; }
+  th { background: #f0f0f0; }
+</style>
+</head>
+<body>
+<h1>Projet DevOps - Nginx Open Source</h1>
+<p>Cette page est servie <strong>directement par Nginx</strong>, en statique.
+Les requetes vers <code>/api/</code> sont, elles, reverse-proxifiees vers deux
+replicas de l'application FastAPI.</p>
+
+<div class="box">
+  <strong>Testez la repartition de charge :</strong><br>
+  <a href="/api/whoami">/api/whoami</a> - rechargez plusieurs fois, le champ
+  <code>instance</code> doit alterner entre <code>api1</code> et <code>api2</code>.
+</div>
+
+<table>
+  <tr><th>Route</th><th>Role</th></tr>
+  <tr><td><code>GET /</code></td><td>Page statique servie par Nginx</td></tr>
+  <tr><td><code>GET /api/</code></td><td>Proxy vers FastAPI - message de test</td></tr>
+  <tr><td><code>GET /api/whoami</code></td><td>Proxy - identite du replica qui repond</td></tr>
+  <tr><td><code>GET /api/addition?a=2&amp;b=3</code></td><td>Proxy - somme</td></tr>
+  <tr><td><code>GET /api/soustraction?a=5&amp;b=3</code></td><td>Proxy - difference</td></tr>
+  <tr><td><code>POST /api/multiply?a=3&amp;b=4</code></td><td>Proxy - produit</td></tr>
+  <tr><td><code>POST /api/divide?a=6&amp;b=3</code></td><td>Proxy - quotient</td></tr>
+  <tr><td><code>GET /api/secure</code></td><td>Proxy - endpoint protege par cle API</td></tr>
+  <tr><td><code>GET /nginx-health</code></td><td>Sante du proxy</td></tr>
+</table>
+</body>
+</html>

@@ -1,0 +1,24 @@
+﻿=== 1. docker compose ps ===
+NAME           STATUS                        PORTS
+projet-api1    Up About a minute (healthy)   80/tcp
+projet-api2    Up 26 seconds (healthy)       80/tcp
+projet-nginx   Up About a minute             0.0.0.0:8089->80/tcp, [::]:8089->80/tcp
+
+=== 2. nginx -t ===
+docker : nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+At line:8 char:10
++ $out += (docker exec projet-nginx nginx -t 2>&1)
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (nginx: the conf...nf syntax is ok:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+
+=== 3. nginx -v ===
+docker : nginx version: nginx/1.27.5
+At line:11 char:10
++ $out += (docker exec projet-nginx nginx -v 2>&1)
++          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (nginx version: nginx/1.27.5:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 

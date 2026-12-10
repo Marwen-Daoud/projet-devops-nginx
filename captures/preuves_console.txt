@@ -1,0 +1,34 @@
+﻿================================================================================
+ PREUVE 1 - Etat de la pile Docker
+ Commande : docker compose ps
+================================================================================
+NAME           IMAGE               STATUS                        PORTS
+projet-api1    projet-nginx-api1   Up About a minute (healthy)   80/tcp
+projet-api2    projet-nginx-api2   Up About a minute (healthy)   80/tcp
+projet-nginx   nginx:1.27-alpine   Up About a minute             0.0.0.0:8089->80/tcp, [::]:8089->80/tcp
+
+================================================================================
+ PREUVE 2 - Validation de la configuration Nginx
+ Commande : docker exec projet-nginx nginx -t
+================================================================================
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+
+Version : nginx/1.27.5
+
+================================================================================
+ PREUVE 3 - Repartition de charge : 12 requetes successives sur /api/whoami
+================================================================================
+Requete  1 -> instance=api1  upstream=172.19.0.2:80
+Requete  2 -> instance=api2  upstream=172.19.0.3:80
+Requete  3 -> instance=api1  upstream=172.19.0.2:80
+Requete  4 -> instance=api2  upstream=172.19.0.3:80
+Requete  5 -> instance=api1  upstream=172.19.0.2:80
+Requete  6 -> instance=api2  upstream=172.19.0.3:80
+Requete  7 -> instance=api1  upstream=172.19.0.2:80
+Requete  8 -> instance=api2  upstream=172.19.0.3:80
+Requete  9 -> instance=api1  upstream=172.19.0.2:80
+Requete 10 -> instance=api2  upstream=172.19.0.3:80
+Requete 11 -> instance=api1  upstream=172.19.0.2:80
+Requete 12 -> instance=api2  upstream=172.19.0.3:80
+
