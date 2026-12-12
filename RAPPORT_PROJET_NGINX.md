@@ -8,89 +8,32 @@
 **Sujet choisi :** n° 9 — Nginx Open Source : configuration d'un reverse proxy et répartition de charge
 **Application support :** application FastAPI développée durant les TP (TP2 / TP3 / TP4)
 **Date de réalisation :** 10 décembre 2026
+**Dépôt :** https://github.com/Marwen-Daoud/projet-devops-nginx
 **Environnement :** Windows 11, Docker Desktop 29.10.1 (moteur Linux), Docker Compose v5.8.1, Nginx 1.27.5
 
 ---
 
 ## Sommaire
 
-1. [Présentation de la technologie et de son utilité](#1-présentation-de-la-technologie-et-de-son-utilité)
+1. [Le projet en bref](#1-le-projet-en-bref)
 2. [Architecture de la solution](#2-architecture-de-la-solution)
-3. [Installation et configuration des outils](#3-installation-et-configuration-des-outils)
+3. [Installation et configuration](#3-installation-et-configuration)
 4. [Mise en œuvre pratique](#4-mise-en-œuvre-pratique)
 5. [Tests et vérification du fonctionnement](#5-tests-et-vérification-du-fonctionnement)
 6. [Difficultés rencontrées et solutions](#6-difficultés-rencontrées-et-solutions)
-7. [Conclusion](#7-conclusion)
-8. [Annexe — Arborescence du dépôt](#annexe--arborescence-du-dépôt)
+7. [Hébergement : est-ce nécessaire ?](#7-hébergement--est-ce-nécessaire-)
+8. [Conclusion](#8-conclusion)
+9. [Annexe — Arborescence du dépôt](#annexe--arborescence-du-dépôt)
 
 ---
 
-## 1. Présentation de la technologie et de son utilité
+## 1. Le projet en bref
 
-### 1.1 Qu'est-ce que Nginx ?
+### 1.1 Ce qui a été construit
 
-Nginx (prononcé « engine-x ») est un serveur web open source et un **reverse proxy**.
-Il a été créé en 2004 par Igor Sysoev pour résoudre un problème que les serveurs
-de l'époque (Apache en mode processus-par-requête) géraient mal : **tenir des dizaines
-de milliers de connexions simultanées sans consommer une quantité de mémoire
-proportionnelle au nombre de clients**.
-
-Son architecture est **événementielle et asynchrone**. Un petit nombre de processus
-(*workers*) gère un très grand nombre de connexions dans une boucle d'événements,
-au lieu d'allouer un processus ou un thread par connexion. C'est ce qui explique sa
-consommation mémoire stable et sa latence faible sous forte charge.
-
-### 1.2 Les rôles de Nginx dans une architecture moderne
-
-| Rôle | Description |
-|---|---|
-| **Serveur de fichiers statiques** | Sert HTML, CSS, JS et images directement depuis le disque, bien plus efficacement qu'un serveur applicatif Python ou Java. |
-| **Reverse proxy** | Se place *devant* une ou plusieurs applications et transmet les requêtes à leur place. Le client ne parle qu'à Nginx, jamais directement à l'application. |
-| **Répartiteur de charge (load balancer)** | Distribue les requêtes entre plusieurs instances identiques de l'application. |
-| **Terminaison TLS** | Déchiffre le HTTPS une seule fois, en amont, et transmet en HTTP clair sur le réseau interne. |
-| **Cache et compression** | Met en cache les réponses et compresse (gzip) avant envoi pour réduire la bande passante. |
-| **Point de contrôle de sécurité** | Limitation de débit, filtrage, masquage de version, en-têtes de sécurité. |
-
-### 1.3 Pourquoi un reverse proxy est indispensable
-
-Sans reverse proxy, chaque instance applicative devrait exposer directement un port
-au monde extérieur. Trois conséquences immédiates :
-
-1. **Aucune montée en charge possible.** Une seule instance = un seul point de panne
-   et un plafond de capacité. Avec un répartiteur, on ajoute des instances derrière
-   la même adresse.
-2. **Surface d'attaque maximale.** Chaque instance expose son serveur applicatif
-   (Uvicorn, Gunicorn, Tomcat) directement à Internet. Ces serveurs ne sont pas conçus
-   pour être exposés : ils gèrent mal les connexions lentes, les requêtes malformées,
-   les pics de trafic.
-3. **Aucune politique centralisée.** En-têtes de sécurité, TLS, compression,
-   limitation de débit, journalisation : tout devrait être réimplémenté, et de façon
-   divergente, dans chaque application.
-
-Le reverse proxy règle les trois d'un coup : **une seule adresse d'entrée, un seul
-endroit où appliquer les politiques, N instances interchangeables derrière.**
-
-### 1.4 Les algorithmes de répartition de charge de Nginx
-
-| Méthode | Directive | Comportement |
-|---|---|---|
-| **Round-robin** | *(défaut)* | Chaque serveur reçoit une requête à tour de rôle, dans l'ordre. |
-| **Least connections** | `least_conn` | La requête va au serveur ayant le **moins de connexions actives**. Meilleur choix quand les temps de réponse varient. |
-| **IP hash** | `ip_hash` | La même IP cliente est toujours envoyée au même serveur. Utile pour les sessions non partagées. |
-| **Hash générique** | `hash $clé` | Distribution selon une clé arbitraire (URL, en-tête, cookie). |
-| **Pondération** | `server ... weight=N` | Un serveur plus puissant reçoit proportionnellement plus de trafic. |
-
-Nginx Open Source fournit ces algorithmes **en local**. La découverte dynamique de
-services (résolution DNS, Consul, Kubernetes) et le health-check actif avancé
-relèvent de NGINX Plus, la version commerciale. Ce projet reste donc entièrement
-dans le périmètre Open Source : les backends sont déclarés statiquement, et la
-détection de panne repose sur le **health-check passif** (`max_fails`, `fail_timeout`).
-
----
-
-## 2. Architecture de la solution
-
-### 2.1 Schéma
+Une pile de **trois conteneurs Docker** qui met l'application FastAPI des TP
+derrière un reverse proxy Nginx, avec deux instances de l'application en
+parallèle :
 
 ```
                         ┌─────────────────────────────┐
@@ -117,24 +60,145 @@ détection de panne repose sur le **health-check passif** (`max_fails`, `fail_ti
                    (réseau Docker interne — non exposé à l'hôte)
 ```
 
-### 2.2 Principes de conception retenus
+Concrètement, ce que ça change par rapport au TP4 :
+
+| Avant (TP4) | Après (ce projet) |
+|---|---|
+| Un seul conteneur FastAPI exposé directement | Deux conteneurs FastAPI, aucun exposé à l'hôte |
+| Le client parle directement à Uvicorn | Le client parle à Nginx, qui parle à Uvicorn |
+| Un seul point de panne | Si une instance tombe, l'autre prend le relais |
+| Aucune limite de débit | 10 requêtes/seconde par IP |
+| Pas de compression | gzip actif (−56 % sur la page d'accueil) |
+| Pas d'en-têtes de sécurité | 4 en-têtes + version masquée |
+
+### 1.2 Le problème que le projet résout
+
+Une application web exposée directement, c'est trois fragilités en même temps.
+
+**Elle tombe si elle plante.** Une seule instance signifie un seul point de
+panne. Si le processus meurt, ou si la machine sature, le service est
+indisponible. Le projet montre qu'ajouter une deuxième instance derrière un
+répartiteur supprime ce point de panne unique — et le test 5 le démontre
+concrètement : arrêter un conteneur n'a produit **aucune erreur côté client**.
+
+**Elle est attaquable.** Exposer Uvicorn directement à Internet, c'est exposer
+un serveur applicatif qui n'a pas été conçu pour ça. Nginx, lui, est fait pour
+recevoir du trafic hostile : il absorbe les connexions lentes, les requêtes
+malformées, les pics. Le test 6 le montre : sur 60 requêtes en rafale, 29 ont
+été rejetées **avant d'atteindre l'application** (`upstream=-` dans les
+journaux). L'application n'a jamais eu à absorber le pic.
+
+**Elle est ingérable.** Sans point d'entrée unique, chaque politique (TLS,
+compression, en-têtes, limitation) doit être réimplémentée dans chaque
+application, de façon divergente. Avec Nginx, elle est écrite une fois, au même
+endroit, pour toutes les instances.
+
+### 1.3 Pourquoi Nginx pour ce sujet
+
+Le sujet n° 9 porte spécifiquement sur deux fonctions : le **reverse proxy** et
+la **répartition de charge**. Nginx est l'outil qui les fournit tous les deux,
+en Open Source, sans licence. Trois raisons techniques ont guidé ce choix :
+
+- **Il fait les deux dans un seul binaire.** Pas besoin d'ajouter HAProxy pour
+  répartir et Nginx pour proxifier : un seul composant couvre le sujet.
+- **Sa configuration est lisible et versionnable.** Un fichier texte, deux
+  niveaux (`nginx.conf` global, `conf.d/*.conf` pour les sites). Il se relit en
+  revue de code et se valide avec `nginx -t` avant application.
+- **Il est déployable en conteneur sans effort.** L'image officielle
+  `nginx:1.27-alpine` pèse quelques dizaines de Mo et se configure par montage
+  de volumes en lecture seule.
+
+La version utilisée est **Nginx Open Source 1.27.5**, pas NGINX Plus. Ce choix a
+une conséquence assumée sur le projet : pas de health-check actif, pas de
+découverte dynamique de services. La détection de panne repose sur le
+health-check **passif** (`max_fails`, `fail_timeout`), qui est la seule
+mécanique disponible en Open Source. C'est suffisant pour ce projet et c'est
+documenté comme limite en section 8.3.
+
+### 1.4 L'application support
+
+L'application FastAPI du TP4 est reprise **sans modification de ses endpoints**.
+Elle expose huit routes : racine, addition, multiplication, division,
+suppression, mise à jour, soustraction, et un endpoint protégé par clé API.
+
+Une seule addition a été faite, et elle est nécessaire au projet :
+
+```python
+INSTANCE_ID = os.getenv("INSTANCE_ID", socket.gethostname())
+
+@app.get("/whoami")
+def whoami():
+    """Return which instance served this request (load-balancing proof)."""
+    return {
+        "instance": INSTANCE_ID,
+        "hostname": socket.gethostname(),
+        "pid": os.getpid(),
+    }
+```
+
+**Pourquoi cet endpoint était indispensable.** Les deux réplicas renvoient
+exactement la même réponse sur toutes les routes existantes. Sans `/whoami`,
+la répartition de charge serait **invérifiable** : impossible de distinguer
+« Nginx alterne correctement entre deux instances » de « Nginx envoie tout à
+une seule instance ». Cet endpoint rend la preuve visible dans la réponse
+elle-même, sans avoir à fouiller les journaux.
+
+L'identité de l'instance est injectée par variable d'environnement dans
+`docker-compose.yml` (`INSTANCE_ID=api1` / `api2`), ce qui évite de construire
+deux images différentes pour un seul caractère de différence.
+
+### 1.5 Les livrables
+
+| Livrable | Emplacement |
+|---|---|
+| Code source et fichiers de configuration | `https://github.com/Marwen-Daoud/projet-devops-nginx` |
+| Rapport de réalisation (ce document) | `RAPPORT_PROJET_NGINX.docx` |
+| Version Markdown du rapport | `RAPPORT_PROJET_NGINX.md` |
+| Captures d'écran des tests | `captures/` (5 captures PNG) |
+| Script de test automatisé | `scripts/test_load_balancing.ps1` |
+| Script de génération du rapport | `scripts/build_docx.py` |
+
+---
+
+## 2. Architecture de la solution
+
+### 2.1 Principes de conception retenus
 
 - **Deux réplicas strictement identiques** de la même image Docker. C'est la
   condition pour que le répartiteur ait un sens : si les instances différaient,
   la requête changerait de comportement selon celle qui la sert.
-- **Seul Nginx publie un port sur l'hôte** (`8089`). Les deux API sont en `expose`,
-  donc joignables uniquement depuis le réseau Docker interne. C'est le principe
-  même du reverse proxy : une seule porte d'entrée.
-- **Le préfixe `/api/` est retiré** avant transmission. FastAPI continue de servir
-  `/`, `/addition`, `/secure`… sans modification de l'application. Le routage par
-  préfixe permet de cohabiter avec des fichiers statiques sur le même nom de domaine.
-- **Un endpoint `/whoami` a été ajouté** à l'application. Il renvoie le nom de
-  l'instance qui a traité la requête. Sans lui, la répartition de charge serait
-  invisible : les deux réplicas renvoient exactement la même réponse.
+- **Seul Nginx publie un port sur l'hôte** (`8089`). Les deux API sont en
+  `expose`, donc joignables uniquement depuis le réseau Docker interne. C'est le
+  principe même du reverse proxy : une seule porte d'entrée.
+- **Le préfixe `/api/` est retiré** avant transmission. FastAPI continue de
+  servir `/`, `/addition`, `/secure`… sans modification de l'application. Le
+  routage par préfixe permet de cohabiter avec des fichiers statiques sur le
+  même nom de domaine.
+- **Un endpoint `/whoami` a été ajouté** pour rendre la répartition observable.
+
+### 2.2 Répartition de charge : le choix de `least_conn`
+
+Nginx Open Source propose plusieurs algorithmes. Le projet utilise
+**`least_conn`** : la requête part vers le backend ayant le moins de connexions
+actives.
+
+| Méthode | Directive | Comportement |
+|---|---|---|
+| Round-robin | *(défaut)* | Chaque serveur reçoit une requête à tour de rôle. |
+| **Least connections** | **`least_conn`** | La requête va au serveur le moins chargé. |
+| IP hash | `ip_hash` | La même IP cliente va toujours au même serveur. |
+| Hash générique | `hash $clé` | Distribution selon une clé arbitraire. |
+| Pondération | `server ... weight=N` | Un serveur plus puissant reçoit plus de trafic. |
+
+Sur deux instances identiques et des requêtes rapides, `least_conn` et le
+round-robin donnent un résultat très proche — et le test 4 montre une
+alternance parfaite. La différence apparaît quand une instance ralentit :
+`least_conn` cesse de lui envoyer du travail, le round-robin continue. C'est la
+raison du choix.
 
 ---
 
-## 3. Installation et configuration des outils
+## 3. Installation et configuration
 
 ### 3.1 Prérequis
 
@@ -159,8 +223,6 @@ mkdir app, nginx\conf.d, nginx\html, scripts, captures, logs
 
 ### 3.3 Récupération de l'application support
 
-L'application FastAPI du TP4 est reprise telle quelle :
-
 ```powershell
 Copy-Item C:\Users\marwe\tp4-fastapi\app\main.py        .\app\main.py
 Copy-Item C:\Users\marwe\tp4-fastapi\requirements.txt   .\requirements.txt
@@ -173,30 +235,6 @@ New-Item -ItemType File .\app\__init__.py
 fastapi==0.143.2
 uvicorn[standard]==0.42.0
 ```
-
-**Seule modification apportée à l'application :** ajout de l'endpoint `/whoami`.
-Les huit endpoints d'origine (racine, addition, multiplication, division,
-suppression, mise à jour, soustraction, endpoint sécurisé) sont inchangés.
-
-```python
-import os
-import socket
-
-INSTANCE_ID = os.getenv("INSTANCE_ID", socket.gethostname())
-
-@app.get("/whoami")
-def whoami():
-    """Return which instance served this request (load-balancing proof)."""
-    return {
-        "instance": INSTANCE_ID,
-        "hostname": socket.gethostname(),
-        "pid": os.getpid(),
-    }
-```
-
-L'identité de l'instance est injectée par variable d'environnement dans
-`docker-compose.yml` (`INSTANCE_ID=api1` / `api2`). Cela évite de construire
-deux images différentes pour un seul caractère de différence.
 
 ### 3.4 Le `Dockerfile` de l'application
 
@@ -220,14 +258,14 @@ Le TP4 utilisait `python:3.10-alpine`. Le passage à `python:3.12-slim` est
 volontaire : Alpine repose sur musl libc, ce qui provoque régulièrement des
 échecs de compilation pour les dépendances Python natives. `slim` (Debian)
 reste léger tout en évitant cette classe de problèmes. L'image finale pèse
-environ 150 Mo contre 120 Mo pour Alpine — un écart négligeable au regard de
-la fiabilité gagnée.
+environ 150 Mo contre 120 Mo pour Alpine — un écart négligeable au regard de la
+fiabilité gagnée.
 
 ### 3.5 Configuration de Nginx — `nginx/nginx.conf`
 
 Le fichier est découpé en deux niveaux : `nginx.conf` porte la configuration
 globale (journalisation, performance, compression, définition de l'`upstream`),
-et `conf.d/default.conf` porte le ou les sites.
+et `conf.d/default.conf` porte le site.
 
 ```nginx
 worker_processes auto;
@@ -281,14 +319,12 @@ http {
 
 Points importants :
 
-- **`log_format` personnalisé** : `$upstream_addr` indique quel backend a servi la
-  requête, `$upstream_response_time` combien de temps il a mis. Sans ces deux
+- **`log_format` personnalisé** : `$upstream_addr` indique quel backend a servi
+  la requête, `$upstream_response_time` combien de temps il a mis. Sans ces deux
   variables, un diagnostic de répartition de charge est impossible.
 - **`server_tokens off`** : masque le numéro de version dans l'en-tête `Server`.
   Un attaquant qui connaît la version exacte peut cibler une CVE précise.
-- **`least_conn`** : la requête part vers le backend le moins chargé. Sur deux
-  instances identiques en round-robin le résultat est proche, mais `least_conn`
-  reste correct si une instance ralentit.
+- **`least_conn`** : voir section 2.2.
 - **`max_fails=3 fail_timeout=10s`** : health-check **passif**. Après 3 échecs,
   Nginx retire le backend du pool pendant 10 secondes. C'est le mécanisme de
   tolérance aux pannes disponible en Open Source.
@@ -359,17 +395,17 @@ Points importants :
   transmission. `/api/addition` devient `/addition` côté FastAPI. Le `break`
   empêche Nginx de réévaluer les règles de `location` après la réécriture.
 - **`proxy_set_header X-Forwarded-For`** — sans cet en-tête, l'application voit
-  toutes les requêtes comme venant de l'IP du proxy. C'est indispensable pour
-  toute journalisation ou limitation par client côté application.
-- **`proxy_set_header Connection ""`** — nécessaire pour que le `keepalive`
-  de l'`upstream` soit réellement utilisé en HTTP/1.1.
+  toutes les requêtes comme venant de l'IP du proxy. Indispensable pour toute
+  journalisation ou limitation par client côté application.
+- **`proxy_set_header Connection ""`** — nécessaire pour que le `keepalive` de
+  l'`upstream` soit réellement utilisé en HTTP/1.1.
 - **`proxy_next_upstream`** — si un backend échoue (timeout, 502, 503, 504),
-  Nginx rejoue la requête sur l'autre backend. C'est ce qui rend la panne
-  d'un réplica transparente pour le client.
+  Nginx rejoue la requête sur l'autre backend. C'est ce qui rend la panne d'un
+  réplica transparente pour le client.
 - **`limit_req zone=api_limit burst=20 nodelay`** — 10 requêtes/seconde par IP,
-  avec une tolérance de rafale de 20. Au-delà : `503 Service Temporarily Unavailable`.
-  Le `nodelay` fait rejeter immédiatement l'excédent au lieu de le mettre en file
-  (ce qui aurait ajouté de la latence).
+  avec une tolérance de rafale de 20. Au-delà : `503 Service Temporarily
+  Unavailable`. Le `nodelay` fait rejeter immédiatement l'excédent au lieu de le
+  mettre en file (ce qui aurait ajouté de la latence).
 
 ### 3.7 Le fichier `docker-compose.yml`
 
@@ -440,10 +476,10 @@ Points importants :
 
 ### 3.8 Choix du port 8089
 
-Les ports 80, 8080 et 8088 étaient déjà occupés sur la machine (services
-Windows et une autre application). Le port **8089** a été retenu pour l'exposé
-public. La configuration interne reste sur le port 80 : seul le mapping
-`8089:80` change. Sur un serveur dédié, on utiliserait `80:80` et `443:443`.
+Les ports 80, 8080 et 8088 étaient déjà occupés sur la machine (services Windows
+et une autre application). Le port **8089** a été retenu pour l'exposé public. La
+configuration interne reste sur le port 80 : seul le mapping `8089:80` change.
+Sur un serveur dédié, on utiliserait `80:80` et `443:443`.
 
 ---
 
@@ -501,10 +537,10 @@ nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
 nginx: configuration file /etc/nginx/nginx.conf test is successful
 ```
 
-Cette commande doit être exécutée **avant** tout rechargement en production.
-Elle analyse la syntaxe et la cohérence de la configuration sans l'appliquer.
-Un `nginx -s reload` sur une configuration invalide laisse le serveur dans un
-état indéterminé ; `nginx -t` d'abord évite ce cas.
+Cette commande doit être exécutée **avant** tout rechargement. Elle analyse la
+syntaxe et la cohérence de la configuration sans l'appliquer. Un
+`nginx -s reload` sur une configuration invalide laisse le serveur dans un état
+indéterminé ; `nginx -t` d'abord évite ce cas.
 
 ### 4.4 Rechargement à chaud
 
@@ -606,9 +642,8 @@ for ($i=1; $i -le 12; $i++) {
 ```
 
 **Résultat :** alternance parfaite, 6 requêtes sur chaque instance. Les deux
-adresses IP internes distinctes (`172.19.0.2` et `172.19.0.3`) confirment
-qu'il s'agit bien de deux conteneurs différents, pas d'un seul qui se
-renommerait.
+adresses IP internes distinctes (`172.19.0.2` et `172.19.0.3`) confirment qu'il
+s'agit bien de deux conteneurs différents, pas d'un seul qui se renommerait.
 
 > **Capture :** `captures/03_whoami_api1.png`
 
@@ -689,9 +724,9 @@ avec gzip : 902 octets
 ```
 
 **Résultat : 2042 → 902 octets, soit 56 % de réduction.** L'en-tête
-`Content-Encoding: gzip` est bien renvoyé et `Vary: Accept-Encoding` est
-présent, ce qui indique aux caches de ne pas servir une version compressée
-à un client qui ne la comprend pas.
+`Content-Encoding: gzip` est bien renvoyé et `Vary: Accept-Encoding` est présent,
+ce qui indique aux caches de ne pas servir une version compressée à un client
+qui ne la comprend pas.
 
 ### Test 8 — Endpoint sécurisé à travers le proxy
 
@@ -729,8 +764,8 @@ Vary: Accept-Encoding
 Content-Type: text/html
 ```
 
-Quatre en-têtes de sécurité sont présents. L'en-tête `Server` affiche
-`nginx` **sans numéro de version** : `server_tokens off` fonctionne.
+Quatre en-têtes de sécurité sont présents. L'en-tête `Server` affiche `nginx`
+**sans numéro de version** : `server_tokens off` fonctionne.
 
 ### Test 10 — Gestion du 404
 
@@ -797,18 +832,18 @@ répondre avec la version du serveur). Un `docker compose up` lancé trop tôt
 
 ### 6.2 Ports 80, 8080 et 8088 déjà occupés
 
-Trois services occupaient déjà ces ports sur la machine. Plutôt que d'arrêter
-des services système, le port **8089** a été utilisé pour l'exposé public.
-La configuration interne reste inchangée sur le port 80 : seul le mapping
-Docker change. C'est un avantage du conteneur — le port interne d'une image
-est indépendant du port publié sur l'hôte.
+Trois services occupaient déjà ces ports sur la machine. Plutôt que d'arrêter des
+services système, le port **8089** a été utilisé pour l'exposé public. La
+configuration interne reste inchangée sur le port 80 : seul le mapping Docker
+change. C'est un avantage du conteneur — le port interne d'une image est
+indépendant du port publié sur l'hôte.
 
 ### 6.3 Nginx démarrait avant les applications
 
-Sans `depends_on: condition: service_healthy`, Nginx démarrait en même temps
-que les API et les premières requêtes renvoyaient `502 Bad Gateway` : le nom
-`api1` n'était pas encore résolvable ou l'application n'écoutait pas encore.
-Solution : un `healthcheck` sur chaque API, et `depends_on` avec la condition
+Sans `depends_on: condition: service_healthy`, Nginx démarrait en même temps que
+les API et les premières requêtes renvoyaient `502 Bad Gateway` : le nom `api1`
+n'était pas encore résolvable ou l'application n'écoutait pas encore. Solution :
+un `healthcheck` sur chaque API, et `depends_on` avec la condition
 `service_healthy`. Nginx attend désormais que les deux réplicas répondent
 réellement avant de démarrer.
 
@@ -831,34 +866,90 @@ selon la forme du `location`.
 
 ### 6.6 Alpine et les dépendances Python natives
 
-L'image du TP4 (`python:3.10-alpine`) repose sur musl libc. Certaines
-dépendances Python compilées échouent ou produisent des binaires instables.
-Le passage à `python:3.12-slim` (Debian) supprime cette classe de problèmes
-pour un surcoût d'image d'environ 30 Mo.
+L'image du TP4 (`python:3.10-alpine`) repose sur musl libc. Certaines dépendances
+Python compilées échouent ou produisent des binaires instables. Le passage à
+`python:3.12-slim` (Debian) supprime cette classe de problèmes pour un surcoût
+d'image d'environ 30 Mo.
 
 ---
 
-## 7. Conclusion
+## 7. Hébergement : est-ce nécessaire ?
 
-### 7.1 Ce qui a été réalisé
+**Non. Ce projet n'a pas besoin d'hébergement.**
+
+### 7.1 Pourquoi ce n'est pas nécessaire
+
+Le sujet demande trois choses : du code sur GitLab/GitHub, un rapport avec
+captures, et une mise en œuvre qui fonctionne. Aucune ne requiert un serveur
+public.
+
+L'ensemble tourne sur une machine locale avec Docker. N'importe qui — y compris
+l'enseignante — peut cloner le dépôt et lancer la pile en deux commandes :
+
+```powershell
+git clone https://github.com/Marwen-Daoud/projet-devops-nginx.git
+cd projet-devops-nginx
+docker compose up -d --build
+```
+
+Puis ouvrir <http://localhost:8089/>. Le résultat est identique à celui des
+captures. C'est reproductible, et c'est ce qui compte.
+
+### 7.2 Ce que l'hébergement apporterait — et ce qu'il coûterait
+
+Un hébergement public permettrait de montrer la pile sur une vraie URL, ce qui
+est plus flatteur en démonstration. Mais il introduit trois problèmes que le
+sujet n'exige pas de résoudre :
+
+| Problème | Détail |
+|---|---|
+| **Coût** | Un VPS correct représente 5 à 10 € par mois. Non justifié pour un projet noté sur le code et le rapport. |
+| **Sécurité** | Exposer un service sur Internet demande TLS, pare-feu, mises à jour. Une pile Docker mal configurée sur un VPS public est repérée et scannée en quelques heures. |
+| **Travail hors sujet** | Configurer un domaine, un certificat, un reverse proxy en amont — c'est un autre sujet que la répartition de charge. |
+
+### 7.3 Si l'hébergement devenait nécessaire
+
+Deux cas le justifieraient : une démonstration en direct devant la classe, ou une
+exigence explicite de l'enseignante. Dans ce cas, la marche à suivre serait :
+
+1. Louer un VPS Linux (2 Go de RAM suffisent pour cette pile).
+2. Y installer Docker et Docker Compose.
+3. Cloner le dépôt et lancer `docker compose up -d`.
+4. Ouvrir les ports 80 et 443 dans le pare-feu.
+5. Ajouter un certificat TLS avec Certbot.
+6. Pointer un nom de domaine vers l'IP du VPS.
+
+La configuration Nginx du projet fonctionnerait telle quelle : seul le mapping
+de port changerait (`80:80` au lieu de `8089:80`), et un bloc `listen 443 ssl`
+serait ajouté pour la terminaison TLS.
+
+**Conclusion sur ce point :** le projet est complet sans hébergement. Le dépôt
+GitHub et le rapport constituent les livrables attendus.
+
+---
+
+## 8. Conclusion
+
+### 8.1 Ce qui a été réalisé
 
 Le sujet n° 9 est couvert dans son intégralité :
 
-- **Présentation** de Nginx, de son architecture événementielle et de son rôle
-  dans une architecture moderne.
+- **Présentation** du projet, du problème qu'il résout et du choix de Nginx
+  (section 1).
 - **Installation et configuration** de Nginx 1.27.5 en conteneur, avec une
-  configuration découpée en deux niveaux (global / site) et validée par `nginx -t`.
+  configuration découpée en deux niveaux (global / site) et validée par
+  `nginx -t` (section 3).
 - **Mise en œuvre pratique** d'un reverse proxy devant deux réplicas de
   l'application FastAPI des TP, avec répartition de charge `least_conn`,
-  tolérance aux pannes, limitation de débit, compression et en-têtes de sécurité.
+  tolérance aux pannes, limitation de débit, compression et en-têtes de sécurité
+  (section 4).
 - **Tests** : 11 tests couvrant le fonctionnement nominal, la répartition, le
-  failover, la limitation de débit, la compression et la sécurité. Tous passés.
+  failover, la limitation de débit, la compression et la sécurité. Tous passés
+  (section 5).
 - **Documentation** de chaque étape, avec les sorties réelles des commandes.
 
-### 7.2 Ce que le projet démontre
+### 8.2 Ce que le projet démontre
 
-Le reverse proxy n'est pas un détail d'infrastructure, c'est le point où se
-décident la disponibilité, la sécurité et la performance d'une application.
 Trois observations concrètes tirées des tests :
 
 1. **La disponibilité ne coûte presque rien.** Arrêter un réplica n'a produit
@@ -871,7 +962,7 @@ Trois observations concrètes tirées des tests :
    répartie.** Les en-têtes sont appliqués en un seul endroit, pour toutes les
    instances, sans dépendre de ce que chaque application implémente.
 
-### 7.3 Limites et pistes d'approfondissement
+### 8.3 Limites et pistes d'approfondissement
 
 - **Health-check passif uniquement.** Nginx Open Source ne fait pas de
   vérification active périodique ; il déduit l'état d'un backend de ses échecs.
@@ -910,7 +1001,8 @@ projet-nginx/
 │   ├── 05_nginx_health.png
 │   └── preuves_console.txt
 ├── scripts/
-│   └── test_load_balancing.ps1  # script de test automatise
+│   ├── test_load_balancing.ps1  # script de test automatisé
+│   └── build_docx.py            # génération de ce rapport
 ├── logs/                        # journaux Nginx (volume)
 ├── Dockerfile                   # image de l'application
 ├── docker-compose.yml           # pile : api1 + api2 + nginx
